@@ -1,4 +1,4 @@
-const CACHE="cinefiltro-v5";
+const CACHE="cinefiltro-v7";
 const FILES=["./","index.html","manifest.json","icon-192.png","icon-512.png","icon-maskable.png"];
 self.addEventListener("install",e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)))});
 self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));

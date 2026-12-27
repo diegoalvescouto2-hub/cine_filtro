@@ -50,6 +50,10 @@ h1{width:max-content;-webkit-background-clip:text;background-clip:text;color:tra
 iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 .sim{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.sim .item:first-child{grid-column:auto;font-size:.8rem}.sim .item:first-child img{aspect-ratio:2/3}
 .find{display:grid;grid-template-columns:8rem minmax(0,1fr);gap:8px}
+.cast{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}
+.cast button{flex:0 0 84px;padding:0;border:0;background:none;font-size:.75rem;line-height:1.3;display:flex;flex-direction:column;align-items:center;text-align:center}
+.cast img,.cast .ph{width:72px;height:72px;flex:none;aspect-ratio:1;border-radius:50%;object-fit:cover;margin-bottom:4px}
+.wide{width:100%}
 </style>
 </head>
 <body>
@@ -63,6 +67,12 @@ iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 <div class="seg"><button data-t="movie" class="in">Filmes</button><button data-t="tv">Séries</button></div>
 <div class="bar"><button id="openF">Filtros</button><select id="sort" aria-label="Ordem"><option value="pop">Mais populares</option><option value="score">Melhor nota</option><option value="new">Mais recentes</option></select></div>
 <div class="chips" id="active"></div>
+<button class="btn wide" id="openP">Atores e diretores</button>
+<dialog id="people"><button id="closeP">Fechar</button>
+<div class="seg" style="margin-top:8px"><button data-d="Acting" class="in">Atores</button><button data-d="Directing">Diretores</button></div>
+<input id="pq" type="search" placeholder="Procurar por nome (Enter)">
+<p id="pmsg" aria-live="polite"></p><div class="sim" id="plist"></div>
+<button class="main" id="pmore" hidden>Carregar mais</button></dialog>
 <button class="main" id="go">Buscar</button>
 <dialog id="filters">
 <div class="bar"><button id="closeF">Fechar</button><button id="clear">Limpar tudo</button></div>
@@ -191,15 +201,15 @@ async function search(reset,goal,tries=0){
   $("msg").textContent=!$("list").children.length?"Nada nesta página. Tire algum filtro ou carregue mais.":q?"Busca por nome: os filtros de gênero, ano, nota, serviço e forma de assistir não se aplicam.":"";
   return fill(page<r.total_pages,goal,tries);
 }
-let found=[];
+let found=[],picked=null;
 async function person(id,t,q,goal,tries){
   if(page==1){
-    const who=(await api("/search/person",{query:q,include_adult:false})).results[0];
+    const who=picked?.name==q?picked:(await api("/search/person",{query:q,include_adult:false})).results[0];
     if(id!=run)return;
     if(!who){$("msg").textContent="Ninguém encontrado com esse nome.";return}
     const c=await api(`/person/${who.id}/combined_credits`);
     const min=+$("score").value,year=$("year").value,inc=Object.keys(genres).filter(g=>genres[g]=="in"),exc=Object.keys(genres).filter(g=>genres[g]=="out");
-    const list=[...c.cast,...c.crew.filter(x=>x.job=="Director")].filter(m=>{const g=(m.genre_ids||[]).map(String);
+    const list=[...c.cast,...c.crew.filter(x=>x.job=="Director"||x.job=="Creator")].filter(m=>{const g=(m.genre_ids||[]).map(String);
       return m.media_type==t&&(!min||m.vote_average>=min)&&(!year||(m.release_date||m.first_air_date||"")>=year)&&inc.every(x=>g.includes(x))&&!exc.some(x=>g.includes(x))});
     if(id!=run)return;
     const order=$("sort").value,key_=m=>order=="score"?m.vote_average:order=="new"?Date.parse(m.release_date||m.first_air_date)||0:m.popularity;
@@ -212,14 +222,39 @@ async function person(id,t,q,goal,tries){
   $("msg").textContent=`Trabalhos de ${found.who}. Os filtros de serviço e forma de assistir não se aplicam.`+($("list").children.length?"":" Nada nesta página.");
   return fill(page*20<found.length,goal,tries);
 }
+const goPerson=p=>{picked={id:p.id,name:p.name};$("by").value="person";$("q").value=p.name;$("view").value="";$("dlg").close();$("people").close();active();search(true).catch(fail);scrollTo(0,0)};
+let dep="Acting",ppage=1,prun=0,seen=new Set();
+async function catalog(reset){
+  const id=++prun,q=$("pq").value.trim(),d=dep;
+  if(reset){ppage=1;seen=new Set();$("plist").textContent=""}
+  $("pmore").hidden=true;$("pmsg").textContent="Carregando…";
+  let list,total;
+  if(q){const r=await api("/search/person",{query:q,page:ppage,include_adult:false});list=r.results.filter(p=>p.known_for_department==d);total=r.total_pages}
+  else if(d=="Acting"){const r=await api("/person/popular",{page:ppage});list=r.results.filter(p=>p.known_for_department==d);total=r.total_pages}
+  else{const r=await api("/discover/movie",{sort_by:"vote_count.desc",page:ppage});total=r.total_pages;
+    const all=await Promise.all(r.results.map(m=>api(`/movie/${m.id}/credits`)));list=all.flatMap(c=>c.crew.filter(x=>x.job=="Director"))}
+  if(id!=prun)return;
+  list.forEach(p=>{if(seen.has(p.id))return;seen.add(p.id);const b=el("button",null,$("plist"));b.className="item";
+    if(p.profile_path){const i=el("img",null,b);i.src=IMG+"w185"+p.profile_path;i.alt="";i.loading="lazy"}else el("span",null,b).className="ph";
+    el("span",p.name,b);b.onclick=()=>goPerson(p)});
+  $("pmore").hidden=ppage>=total;
+  $("pmsg").textContent=seen.size?"":"Ninguém nesta página.";
+}
+const pfail=e=>{$("pmsg").textContent="Não foi possível carregar. Confira a internet e a chave."};
 async function open_(m,t){
-  const d=await api(`/${t}/${m.id}`,{append_to_response:"videos,recommendations,watch/providers,"+(t=="movie"?"release_dates":"content_ratings"),include_video_language:"pt,en,null"}),box=$("dlg"),k=t+m.id;
+  const d=await api(`/${t}/${m.id}`,{append_to_response:(t=="movie"?"credits":"aggregate_credits")+",videos,recommendations,watch/providers,"+(t=="movie"?"release_dates":"content_ratings"),include_video_language:"pt,en,null"}),box=$("dlg"),k=t+m.id;
   box.textContent="";
   el("button","Fechar",box).onclick=()=>box.close();
   if(d.poster_path){const i=el("img",null,box);i.className="cover";i.src=IMG+"w500"+d.poster_path;i.alt=""}
   el("h2",d.title||d.name,box);
   el("small",[(d.release_date||d.first_air_date||"").slice(0,4),d.vote_count?"nota "+d.vote_average.toFixed(1):"",d.runtime?d.runtime+" min":"",d.number_of_seasons?d.number_of_seasons+" temporada(s)":"",rating(d,t)?"classificação "+rating(d,t):"sem classificação",d.genres.map(g=>g.name).join(", ")].filter(Boolean).join(", "),box);
   el("p",d.overview||"Sem sinopse em português.",box);
+  const c=d.credits||d.aggregate_credits,heads=t=="movie"?c.crew.filter(x=>x.job=="Director"):d.created_by||[];
+  if(heads.length){const line=el("div",null,box);line.className="chips";el("small",t=="movie"?"Direção:":"Criação:",line);heads.forEach(p=>el("button",p.name,line).onclick=()=>goPerson(p))}
+  if(c.cast.length){el("h3","Elenco",box);const row=el("div",null,box);row.className="cast";
+    c.cast.slice(0,10).forEach(p=>{const b=el("button",null,row);
+      if(p.profile_path){const i=el("img",null,b);i.src=IMG+"w185"+p.profile_path;i.alt="";i.loading="lazy"}else el("span",null,b).className="ph";
+      el("span",p.name,b);el("small",p.character||p.roles?.[0]?.character,b);b.onclick=()=>goPerson(p)})}
   el("h3","Onde assistir no Brasil",box);
   const w=d["watch/providers"].results.BR;let any=false;
   for(const [type,label] of MODES){
@@ -253,10 +288,16 @@ $("filters").onclose=()=>search(true).catch(fail);
 $("view").onchange=active;
 $("dlg").onclose=()=>$("dlg").textContent="";
 $("by").onchange=()=>{$("q").placeholder=$("by").value=="person"?"Nome do ator ou diretor":"Nome"};
+$("openP").onclick=()=>{if(!key){$("cfg").open=true;$("msg").textContent="Salve sua chave do TMDB para começar.";return}$("people").showModal();if(!seen.size)catalog(true).catch(pfail)};
+$("closeP").onclick=()=>$("people").close();
+document.querySelectorAll("#people .seg button").forEach(b=>b.onclick=()=>{dep=b.dataset.d;document.querySelectorAll("#people .seg button").forEach(x=>x.className=x==b?"in":"");catalog(true).catch(pfail)});
+$("pq").onkeydown=e=>{if(e.key=="Enter")catalog(true).catch(pfail)};
+$("pq").onsearch=()=>catalog(true).catch(pfail);
+$("pmore").onclick=()=>{ppage++;catalog(false).catch(e=>{ppage--;$("pmore").hidden=false;pfail(e)})};
 $("sort").onchange=()=>search(true).catch(fail);
 $("clear").onclick=()=>{chosen().forEach(([,off])=>off());painters.forEach(p=>p());active()};
 document.querySelectorAll(".all").forEach(b=>b.onclick=()=>b.textContent=$(b.dataset.for).classList.toggle("fold")?"Ver todos":"Ver menos");
-document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{$("type").value=b.dataset.t;document.querySelectorAll(".seg button").forEach(x=>x.className=x==b?"in":"");start()});
+document.querySelectorAll(".seg button[data-t]").forEach(b=>b.onclick=()=>{$("type").value=b.dataset.t;document.querySelectorAll(".seg button[data-t]").forEach(x=>x.className=x==b?"in":"");start()});
 $("go").onclick=()=>search(true).catch(fail);
 $("q").onkeydown=e=>{if(e.key=="Enter")$("go").click()};
 $("more").onclick=()=>{page++;search(false).catch(e=>{page--;$("more").hidden=false;fail(e)})};
