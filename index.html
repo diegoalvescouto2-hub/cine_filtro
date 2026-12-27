@@ -48,6 +48,8 @@ h1{width:max-content;-webkit-background-clip:text;background-clip:text;color:tra
 @keyframes luz{to{background-position:-300% 0}}
 @keyframes borda{to{background-position:0 0,-300% 0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
+.sim{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.sim .item:first-child{grid-column:auto;font-size:.8rem}.sim .item:first-child img{aspect-ratio:2/3}
 </style>
 </head>
 <body>
@@ -58,6 +60,7 @@ h1{width:max-content;-webkit-background-clip:text;background-clip:text;color:tra
 <input id="key" autocomplete="off" placeholder="Cole a chave"><button class="main" id="saveKey">Salvar chave</button></details>
 <input id="q" type="search" placeholder="Nome do filme ou série">
 <input type="hidden" id="type" value="movie">
+<select id="by" aria-label="Buscar por"><option value="title">Buscar por título</option><option value="person">Buscar por ator ou diretor</option></select>
 <div class="seg"><button data-t="movie" class="in">Filmes</button><button data-t="tv">Séries</button></div>
 <div class="bar"><button id="openF">Filtros</button><select id="sort" aria-label="Ordem"><option value="pop">Mais populares</option><option value="score">Melhor nota</option><option value="new">Mais recentes</option></select></div>
 <div class="chips" id="active"></div>
@@ -155,6 +158,7 @@ async function search(reset){
   if(view=="fav"){const f=await byAge(Object.values(saved).filter(d=>d.fav&&d.t==t).map(d=>d.m),t);if(id!=run)return;f.forEach(m=>card(m,t));
     $("msg").textContent=f.length?"Seus favoritos (os outros filtros não se aplicam).":"Nenhum favorito ainda.";return}
   $("msg").textContent="Buscando…";
+  if(q&&$("by").value=="person")return person(id,t,q);
   const date=t=="movie"?"primary_release_date":"first_air_date",p={page,include_adult:false};
   if(q)p.query=q;else{
     const s=$("sort").value;
@@ -179,8 +183,28 @@ async function search(reset){
   $("more").hidden=page>=r.total_pages;
   $("msg").textContent=!$("list").children.length?"Nada nesta página. Tire algum filtro ou carregue mais.":q?"Busca por nome: os filtros de gênero, ano, nota, serviço e forma de assistir não se aplicam.":"";
 }
+let found=[];
+async function person(id,t,q){
+  if(page==1){
+    const who=(await api("/search/person",{query:q,include_adult:false})).results[0];
+    if(id!=run)return;
+    if(!who){$("msg").textContent="Ninguém encontrado com esse nome.";return}
+    const c=await api(`/person/${who.id}/combined_credits`);
+    const min=+$("score").value,year=$("year").value,inc=Object.keys(genres).filter(g=>genres[g]=="in"),exc=Object.keys(genres).filter(g=>genres[g]=="out");
+    const list=[...c.cast,...c.crew.filter(x=>x.job=="Director")].filter(m=>{const g=(m.genre_ids||[]).map(String);
+      return m.media_type==t&&(!min||m.vote_average>=min)&&(!year||(m.release_date||m.first_air_date||"")>=year)&&inc.every(x=>g.includes(x))&&!exc.some(x=>g.includes(x))});
+    if(id!=run)return;
+    const order=$("sort").value,key_=m=>order=="score"?m.vote_average:order=="new"?Date.parse(m.release_date||m.first_air_date)||0:m.popularity;
+    found=[...new Map(list.map(m=>[m.id,m])).values()].sort((a,b)=>key_(b)-key_(a));
+    found.who=who.name;
+  }
+  const part=await byAge(found.slice((page-1)*20,page*20),t);
+  if(id!=run)return;
+  part.forEach(m=>card(m,t));$("more").hidden=page*20>=found.length;
+  $("msg").textContent=`Trabalhos de ${found.who}. Os filtros de serviço e forma de assistir não se aplicam.`+($("list").children.length?"":" Nada nesta página.");
+}
 async function open_(m,t){
-  const d=await api(`/${t}/${m.id}`,{append_to_response:"watch/providers,"+(t=="movie"?"release_dates":"content_ratings")}),box=$("dlg"),k=t+m.id;
+  const d=await api(`/${t}/${m.id}`,{append_to_response:"videos,recommendations,watch/providers,"+(t=="movie"?"release_dates":"content_ratings"),include_video_language:"pt,en,null"}),box=$("dlg"),k=t+m.id;
   box.textContent="";
   el("button","Fechar",box).onclick=()=>box.close();
   if(d.poster_path){const i=el("img",null,box);i.className="cover";i.src=IMG+"w500"+d.poster_path;i.alt=""}
@@ -198,18 +222,28 @@ async function open_(m,t){
   if(!any)el("p","Nada listado no Brasil para as formas de assistir que você marcou.",box);
   const link=(text,href)=>{const a=el("a",text,box);a.className="btn";a.href=href;a.target="_blank";a.rel="noopener"};
   if(w?.link)link("Ver links para assistir",w.link);
-  link("Procurar trailer","https://www.youtube.com/results?search_query="+encodeURIComponent((d.title||d.name)+" trailer"));
+  const vids=d.videos.results.filter(v=>v.site=="YouTube"&&v.type=="Trailer"),v=vids.find(v=>v.iso_639_1=="pt")||vids[0];
+  if(v){el("h3","Trailer",box);const f=el("iframe",null,box);f.src="https://www.youtube-nocookie.com/embed/"+encodeURIComponent(v.key);f.title="Trailer";f.allow="fullscreen; encrypted-media; picture-in-picture";f.allowFullscreen=true;
+    link("Abrir no YouTube","https://www.youtube.com/watch?v="+encodeURIComponent(v.key))}
+  else link("Procurar trailer","https://www.youtube.com/results?search_query="+encodeURIComponent((d.title||d.name)+" trailer"));
   for(const [flag,off,on] of [["fav","Favoritar","Nos favoritos"],["seen","Marcar como visto","Visto"]]){
     const b=el("button",null,box),paint=()=>{const v=saved[k]?.[flag];b.textContent=v?on:off;b.className=v?"main in":"main"};
     b.onclick=()=>{saved[k]={...saved[k],t,m:{id:m.id,title:m.title,name:m.name,poster_path:m.poster_path}};saved[k][flag]=!saved[k][flag];store("cineLista",saved);paint()};paint();
   }
-  box.showModal();box.scrollTop=0;
+  const sim=d.recommendations.results.slice(0,6);
+  if(sim.length){el("h3","Parecidos",box);const row=el("div",null,box);row.className="sim";
+    (await byAge(sim,t)).forEach(x=>{const b=el("button",null,row);b.className="item";
+      if(x.poster_path){const i=el("img",null,b);i.src=IMG+"w342"+x.poster_path;i.alt=""}else el("span",null,b).className="ph";
+      el("span",x.title||x.name,b);b.onclick=()=>open_(x,t).catch(fail)})}
+  if(!box.open)box.showModal();box.scrollTop=0;
 }
 const start=()=>{genres={};active();if(key)setup().catch(fail);search(true).catch(fail)};
 $("openF").onclick=()=>$("filters").showModal();
 $("closeF").onclick=$("done").onclick=()=>$("filters").close();
 $("filters").onclose=()=>search(true).catch(fail);
 $("view").onchange=active;
+$("dlg").onclose=()=>$("dlg").textContent="";
+$("by").onchange=()=>{$("q").placeholder=$("by").value=="person"?"Nome do ator ou diretor":"Nome do filme ou série"};
 $("sort").onchange=()=>search(true).catch(fail);
 $("clear").onclick=()=>{chosen().forEach(([,off])=>off());painters.forEach(p=>p());active()};
 document.querySelectorAll(".all").forEach(b=>b.onclick=()=>b.textContent=$(b.dataset.for).classList.toggle("fold")?"Ver todos":"Ver menos");
