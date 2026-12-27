@@ -45,7 +45,9 @@ small,p{color:var(--mut)}
 <input id="key" autocomplete="off" placeholder="Cole a chave"><button class="main" id="saveKey">Salvar chave</button></details>
 <input id="q" type="search" placeholder="Nome do filme ou série">
 <select id="type" aria-label="Tipo"><option value="movie">Filmes</option><option value="tv">Séries</option></select>
-<details><summary>Onde assistir</summary><p>Marque os serviços que você assina.</p><div class="chips" id="services"></div></details>
+<details><summary>Onde assistir</summary><p>Marque os serviços que você assina.</p><div class="chips" id="services"></div>
+<p>Como assistir (vale para a busca e para os detalhes):</p><div class="chips" id="modes"></div></details>
+<details><summary>Classificação etária</summary><p>Marque as que quer ver. Nenhuma marcada mostra todas.</p><div class="chips" id="ages"></div></details>
 <details><summary>Gêneros</summary><p>Toque uma vez para incluir, duas para excluir, três para limpar.</p><div class="chips" id="genres"></div></details>
 <select id="sort" aria-label="Ordem"><option value="pop">Mais populares</option><option value="score">Melhor nota</option><option value="new">Mais recentes</option></select>
 <input id="year" type="number" inputmode="numeric" placeholder="Lançado a partir do ano">
@@ -84,6 +86,20 @@ async function setup(){
     b.className=subs.includes(i)?"in":"";b.setAttribute("aria-pressed",subs.includes(i));
     b.onclick=()=>{subs=subs.includes(i)?subs.filter(s=>s!=i):[...subs,i];store("cineServicos",subs);b.className=subs.includes(i)?"in":"";b.setAttribute("aria-pressed",subs.includes(i))}});
 }
+const MODES=[["flatrate","Por assinatura"],["free","Grátis"],["ads","Grátis com anúncios"],["rent","Alugar"],["buy","Comprar"]];
+let modes=load("cineModos",MODES.map(x=>x[0])),ages=load("cineIdades",[]);
+function toggles(box,list,get,set){list.forEach(([v,label])=>{const b=el("button",label,$(box)),paint=()=>{const on=get().includes(v);b.className=on?"in":"";b.setAttribute("aria-pressed",on)};
+  b.onclick=()=>{set(get().includes(v)?get().filter(x=>x!=v):[...get(),v]);paint()};paint()})}
+toggles("modes",MODES,()=>modes,v=>{modes=v;store("cineModos",v)});
+toggles("ages",["L","10","12","14","16","18"].map(a=>[a,a=="L"?"Livre":a+" anos"]),()=>ages,v=>{ages=v;store("cineIdades",v)});
+const rating=(d,t)=>{const br=(t=="movie"?d.release_dates:d.content_ratings)?.results.find(x=>x.iso_3166_1=="BR");
+  return (t=="movie"?br?.release_dates.map(x=>x.certification).find(Boolean):br?.rating)||""};
+async function byAge(list,t){
+  if(!ages.length)return list;
+  const extra=t=="movie"?"release_dates":"content_ratings";
+  const ok=await Promise.all(list.map(m=>api(`/${t}/${m.id}`,{append_to_response:extra}).then(d=>ages.includes(rating(d,t)))));
+  return list.filter((m,i)=>ok[i]);
+}
 function card(m,t){
   if($("view").value=="hide"&&saved[t+m.id]?.seen)return;
   const b=el("button",null,$("list"));b.className="item";
@@ -94,7 +110,7 @@ async function search(reset){
   if(!key){$("cfg").open=true;$("msg").textContent="Salve sua chave do TMDB para começar.";return}
   const id=++run,t=$("type").value,q=$("q").value.trim(),view=$("view").value;
   if(reset){page=1;$("list").textContent=""}$("more").hidden=true;
-  if(view=="fav"){const f=Object.values(saved).filter(d=>d.fav&&d.t==t);f.forEach(d=>card(d.m,t));
+  if(view=="fav"){const f=await byAge(Object.values(saved).filter(d=>d.fav&&d.t==t).map(d=>d.m),t);if(id!=run)return;f.forEach(m=>card(m,t));
     $("msg").textContent=f.length?"Seus favoritos (os outros filtros não se aplicam).":"Nenhum favorito ainda.";return}
   $("msg").textContent="Buscando…";
   const date=t=="movie"?"primary_release_date":"first_air_date",p={page,include_adult:false};
@@ -108,30 +124,36 @@ async function search(reset){
     const pick=v=>Object.keys(genres).filter(g=>genres[g]==v).join(",");
     if(pick("in"))p.with_genres=pick("in");
     if(pick("out"))p.without_genres=pick("out");
-    if(subs.length)Object.assign(p,{watch_region:"BR",with_watch_providers:subs.join("|"),with_watch_monetization_types:"flatrate|free|ads"});
+    if(t=="movie"&&ages.length)Object.assign(p,{certification_country:"BR",certification:ages.join("|")});
+    if(subs.length||(modes.length&&modes.length<MODES.length)){p.watch_region="BR";
+      if(subs.length)p.with_watch_providers=subs.join("|");
+      if(modes.length)p.with_watch_monetization_types=modes.join("|")}
   }
   const r=await api(`/${q?"search":"discover"}/${t}`,p);
   if(id!=run)return;
-  r.results.forEach(m=>card(m,t));
+  const list=t=="tv"||q?await byAge(r.results,t):r.results;
+  if(id!=run)return;
+  list.forEach(m=>card(m,t));
   $("more").hidden=page>=r.total_pages;
-  $("msg").textContent=!$("list").children.length?"Nada nesta página. Tire algum filtro ou carregue mais.":q?"Busca por nome: os filtros de gênero, ano, nota e serviço não se aplicam.":"";
+  $("msg").textContent=!$("list").children.length?"Nada nesta página. Tire algum filtro ou carregue mais.":q?"Busca por nome: os filtros de gênero, ano, nota, serviço e forma de assistir não se aplicam.":"";
 }
 async function open_(m,t){
-  const d=await api(`/${t}/${m.id}`,{append_to_response:"watch/providers"}),box=$("dlg"),k=t+m.id;
+  const d=await api(`/${t}/${m.id}`,{append_to_response:"watch/providers,"+(t=="movie"?"release_dates":"content_ratings")}),box=$("dlg"),k=t+m.id;
   box.textContent="";
   el("button","Fechar",box).onclick=()=>box.close();
   if(d.poster_path){const i=el("img",null,box);i.className="cover";i.src=IMG+"w500"+d.poster_path;i.alt=""}
   el("h2",d.title||d.name,box);
-  el("small",[(d.release_date||d.first_air_date||"").slice(0,4),d.vote_count?"nota "+d.vote_average.toFixed(1):"",d.runtime?d.runtime+" min":"",d.number_of_seasons?d.number_of_seasons+" temporada(s)":"",d.genres.map(g=>g.name).join(", ")].filter(Boolean).join(", "),box);
+  el("small",[(d.release_date||d.first_air_date||"").slice(0,4),d.vote_count?"nota "+d.vote_average.toFixed(1):"",d.runtime?d.runtime+" min":"",d.number_of_seasons?d.number_of_seasons+" temporada(s)":"",rating(d,t)?"classificação "+rating(d,t):"sem classificação",d.genres.map(g=>g.name).join(", ")].filter(Boolean).join(", "),box);
   el("p",d.overview||"Sem sinopse em português.",box);
   el("h3","Onde assistir no Brasil",box);
   const w=d["watch/providers"].results.BR;let any=false;
-  for(const [type,label] of [["flatrate","Por assinatura"],["free","Grátis"],["ads","Grátis com anúncios"],["rent","Alugar"],["buy","Comprar"]]){
+  for(const [type,label] of MODES){
+    if(modes.length&&!modes.includes(type))continue;
     if(!w?.[type])continue;any=true;el("p",label,box);
     const row=el("div",null,box);row.className="prov";
     w[type].forEach(x=>{const f=el("figure",null,row),i=el("img",null,f);i.src=IMG+"w92"+x.logo_path;i.alt="";el("figcaption",x.provider_name,f)});
   }
-  if(!any)el("p","Nenhum serviço listado no Brasil no momento.",box);
+  if(!any)el("p","Nada listado no Brasil para as formas de assistir que você marcou.",box);
   const link=(text,href)=>{const a=el("a",text,box);a.className="btn";a.href=href;a.target="_blank";a.rel="noopener"};
   if(w?.link)link("Ver links para assistir",w.link);
   link("Procurar trailer","https://www.youtube.com/results?search_query="+encodeURIComponent((d.title||d.name)+" trailer"));
