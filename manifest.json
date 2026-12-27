@@ -1,15 +1,15 @@
 {
  "id": "./",
- "name": "Cine filtro",
- "short_name": "Cine filtro",
- "description": "Filmes e séries, filtrados do seu jeito.",
+ "name": "Super filtro",
+ "short_name": "Super filtro",
+ "description": "Manhwas e manhuas, filtrados do seu jeito.",
  "lang": "pt-BR",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
  "orientation": "portrait",
- "background_color": "#121018",
- "theme_color": "#121018",
+ "background_color": "#17132b",
+ "theme_color": "#17132b",
  "icons": [
   {
    "src": "icon-192.png",
