@@ -312,6 +312,10 @@ async function open_(m,t){
   if(!any)el("p","Nada listado no Brasil para as formas de assistir que você marcou.",box);
   const link=(text,href)=>{const a=el("a",text,box);a.className="btn";a.href=href;a.target="_blank";a.rel="noopener"};
   if(w?.link)link("Ver links para assistir",w.link);
+  const nome=d.title||d.name,tv=el("a","Assistir na minha TV",box);
+  tv.className="btn main";tv.href="https://www.justwatch.com/br/busca?q="+encodeURIComponent(nome);tv.target="_blank";tv.rel="noopener";
+  const dica=el("small","Abre a busca na JustWatch. Lá, abra o título e toque no botão de assistir na TV.",box);
+  tv.onclick=()=>{navigator.clipboard?.writeText(nome).then(()=>dica.textContent="Nome copiado. Se precisar, cole na busca do app JustWatch.").catch(()=>{})};
   const vids=d.videos.results.filter(v=>v.site=="YouTube"&&v.type=="Trailer"),v=vids.find(v=>v.iso_639_1=="pt")||vids[0];
   if(v){el("h3","Trailer",box);const f=el("iframe",null,box);f.src="https://www.youtube-nocookie.com/embed/"+encodeURIComponent(v.key);f.title="Trailer";f.allow="fullscreen; encrypted-media; picture-in-picture";f.allowFullscreen=true;
     link("Abrir no YouTube","https://www.youtube.com/watch?v="+encodeURIComponent(v.key))}
