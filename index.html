@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#141414">
+<link rel="icon" href="icon-192.png">
+<title>Cine filtro: filmes, séries e onde assistir</title>
+<style>
+@import url("https://fonts.googleapis.com/css2?family=Bungee&family=Space+Grotesk:wght@400;700&display=swap");
+:root{color-scheme:dark;--bg:#141414;--card:#1f1f22;--tx:#f5f5f7;--mut:#9a9aa5;--ac:#d6ff3f;--no:#ff5c93}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:640px;padding:16px;background:var(--bg);color:var(--tx);font:16px/1.5 'Space Grotesk',system-ui,sans-serif}
+h1{font:1.6rem Bungee,system-ui;color:var(--ac);margin:0}
+input,select,button,.btn{font:inherit;color:inherit;background:var(--card);border:1px solid #38383f;border-radius:14px;padding:10px 14px}
+input,select{width:100%;min-height:48px;margin-bottom:8px}
+#q{background:#000;border:2px solid var(--ac)}
+summary{padding:12px 14px;margin:0 0 8px;border:2px solid var(--ac);border-radius:14px;color:var(--ac);font-weight:700;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.chips button{padding:5px 12px;border-radius:99px}
+button.in{background:var(--ac);border-color:var(--ac);color:#111}
+button.out{border-color:var(--no);color:var(--no);text-decoration:line-through}
+.main{width:100%;background:var(--ac);color:#111;font-weight:700;margin:4px 0}
+#list{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+.item{padding:0;border:0;background:none;text-align:left;font-size:.8rem;line-height:1.3;min-width:0}
+.item img,.ph{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:10px;background:var(--card);margin-bottom:4px}
+.item:first-child{grid-column:1/-1;font-size:1.3rem;font-weight:700}
+.item:first-child img{aspect-ratio:4/5}
+dialog{background:var(--bg);color:var(--tx);border:1px solid #38383f;border-radius:20px;width:min(94vw,560px);max-height:90vh;padding:16px}
+dialog::backdrop{background:#000c}
+dialog img.cover{display:block;width:45%;margin:0 auto;border:2px solid var(--ac);border-radius:14px}
+.prov{display:flex;flex-wrap:wrap;gap:10px}
+.prov figure{margin:0;width:72px;text-align:center;font-size:.72rem}
+.prov img{width:48px;border-radius:12px}
+.btn{display:block;text-align:center;text-decoration:none;margin:6px 0}
+small,p{color:var(--mut)}
+</style>
+</head>
+<body>
+<h1>Cine filtro</h1>
+<p>Filmes e séries, filtrados do seu jeito.</p>
+<details id="cfg"><summary>Chave do TMDB</summary>
+<p>Crie uma conta grátis em <a style="color:var(--ac)" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org</a>, peça sua chave de API e cole aqui. Ela fica salva só neste aparelho.</p>
+<input id="key" autocomplete="off" placeholder="Cole a chave"><button class="main" id="saveKey">Salvar chave</button></details>
+<input id="q" type="search" placeholder="Nome do filme ou série">
+<select id="type" aria-label="Tipo"><option value="movie">Filmes</option><option value="tv">Séries</option></select>
+<details><summary>Onde assistir</summary><p>Marque os serviços que você assina.</p><div class="chips" id="services"></div></details>
+<details><summary>Gêneros</summary><p>Toque uma vez para incluir, duas para excluir, três para limpar.</p><div class="chips" id="genres"></div></details>
+<select id="sort" aria-label="Ordem"><option value="pop">Mais populares</option><option value="score">Melhor nota</option><option value="new">Mais recentes</option></select>
+<input id="year" type="number" inputmode="numeric" placeholder="Lançado a partir do ano">
+<input id="score" type="number" inputmode="decimal" min="0" max="10" placeholder="Nota mínima (0 a 10)">
+<select id="view" aria-label="Minha lista"><option value="">Mostrar tudo</option><option value="hide">Esconder os já vistos</option><option value="fav">Só favoritos</option></select>
+<button class="main" id="go">Buscar</button>
+<p id="msg" role="status"></p>
+<div id="list"></div>
+<button class="main" id="more" hidden>Carregar mais</button>
+<p><small>Dados do TMDB e disponibilidade no Brasil da JustWatch. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.</small></p>
+<dialog id="dlg"></dialog>
+<script>
+const $=id=>document.getElementById(id),IMG="https://image.tmdb.org/t/p/";
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){$("msg").textContent="Este navegador não conseguiu salvar."}};
+let key=load("cineKey",""),saved=load("cineLista",{}),subs=load("cineServicos",[]),genres={},page=1,run=0,setupRun=0;
+function el(tag,text,parent){const e=document.createElement(tag);if(text)e.textContent=text;if(parent)parent.append(e);return e}
+async function api(path,params={}){
+  const u=new URL("https://api.themoviedb.org/3"+path);
+  u.search=new URLSearchParams({language:"pt-BR",...params});
+  const opt={};
+  if(key.startsWith("eyJ"))opt.headers={Authorization:"Bearer "+key};else u.searchParams.set("api_key",key);
+  const r=await fetch(u,opt);
+  if(!r.ok)throw new Error(r.status==401?"Chave recusada pelo TMDB. Confira e salve de novo.":"O TMDB não respondeu. Tente de novo.");
+  return r.json();
+}
+const fail=e=>$("msg").textContent=e instanceof TypeError?"Sem conexão. Confira a internet e tente de novo.":e.message;
+async function setup(){
+  const id=++setupRun,t=$("type").value;genres={};$("genres").textContent=$("services").textContent="";
+  const [g,p]=await Promise.all([api(`/genre/${t}/list`),api(`/watch/providers/${t}`,{watch_region:"BR"})]);
+  if(id!=setupRun)return;
+  g.genres.forEach(x=>{const b=el("button",x.name,$("genres"));b.onclick=()=>{
+    genres[x.id]={undefined:"in",in:"out"}[genres[x.id]];b.className=genres[x.id]||""}});
+  p.results.sort((a,b)=>(a.display_priorities?.BR??999)-(b.display_priorities?.BR??999)).slice(0,24).forEach(x=>{
+    const b=el("button",x.provider_name,$("services")),i=x.provider_id;
+    b.className=subs.includes(i)?"in":"";b.setAttribute("aria-pressed",subs.includes(i));
+    b.onclick=()=>{subs=subs.includes(i)?subs.filter(s=>s!=i):[...subs,i];store("cineServicos",subs);b.className=subs.includes(i)?"in":"";b.setAttribute("aria-pressed",subs.includes(i))}});
+}
+function card(m,t){
+  if($("view").value=="hide"&&saved[t+m.id]?.seen)return;
+  const b=el("button",null,$("list"));b.className="item";
+  if(m.poster_path){const i=el("img",null,b);i.src=IMG+"w500"+m.poster_path;i.alt="";i.loading="lazy"}else el("span",null,b).className="ph";
+  el("span",m.title||m.name,b);b.onclick=()=>open_(m,t).catch(fail);
+}
+async function search(reset){
+  if(!key){$("cfg").open=true;$("msg").textContent="Salve sua chave do TMDB para começar.";return}
+  const id=++run,t=$("type").value,q=$("q").value.trim(),view=$("view").value;
+  if(reset){page=1;$("list").textContent=""}$("more").hidden=true;
+  if(view=="fav"){const f=Object.values(saved).filter(d=>d.fav&&d.t==t);f.forEach(d=>card(d.m,t));
+    $("msg").textContent=f.length?"Seus favoritos (os outros filtros não se aplicam).":"Nenhum favorito ainda.";return}
+  $("msg").textContent="Buscando…";
+  const date=t=="movie"?"primary_release_date":"first_air_date",p={page,include_adult:false};
+  if(q)p.query=q;else{
+    const s=$("sort").value;
+    p.sort_by={pop:"popularity.desc",score:"vote_average.desc",new:date+".desc"}[s];
+    if(s=="score"||$("score").value)p["vote_count.gte"]=200;
+    if(s=="new")p[date+".lte"]=new Date().toISOString().slice(0,10);
+    if($("year").value)p[date+".gte"]=$("year").value+"-01-01";
+    if($("score").value)p["vote_average.gte"]=$("score").value;
+    const pick=v=>Object.keys(genres).filter(g=>genres[g]==v).join(",");
+    if(pick("in"))p.with_genres=pick("in");
+    if(pick("out"))p.without_genres=pick("out");
+    if(subs.length)Object.assign(p,{watch_region:"BR",with_watch_providers:subs.join("|"),with_watch_monetization_types:"flatrate|free|ads"});
+  }
+  const r=await api(`/${q?"search":"discover"}/${t}`,p);
+  if(id!=run)return;
+  r.results.forEach(m=>card(m,t));
+  $("more").hidden=page>=r.total_pages;
+  $("msg").textContent=!$("list").children.length?"Nada nesta página. Tire algum filtro ou carregue mais.":q?"Busca por nome: os filtros de gênero, ano, nota e serviço não se aplicam.":"";
+}
+async function open_(m,t){
+  const d=await api(`/${t}/${m.id}`,{append_to_response:"watch/providers"}),box=$("dlg"),k=t+m.id;
+  box.textContent="";
+  el("button","Fechar",box).onclick=()=>box.close();
+  if(d.poster_path){const i=el("img",null,box);i.className="cover";i.src=IMG+"w500"+d.poster_path;i.alt=""}
+  el("h2",d.title||d.name,box);
+  el("small",[(d.release_date||d.first_air_date||"").slice(0,4),d.vote_count?"nota "+d.vote_average.toFixed(1):"",d.runtime?d.runtime+" min":"",d.number_of_seasons?d.number_of_seasons+" temporada(s)":"",d.genres.map(g=>g.name).join(", ")].filter(Boolean).join(", "),box);
+  el("p",d.overview||"Sem sinopse em português.",box);
+  el("h3","Onde assistir no Brasil",box);
+  const w=d["watch/providers"].results.BR;let any=false;
+  for(const [type,label] of [["flatrate","Por assinatura"],["free","Grátis"],["ads","Grátis com anúncios"],["rent","Alugar"],["buy","Comprar"]]){
+    if(!w?.[type])continue;any=true;el("p",label,box);
+    const row=el("div",null,box);row.className="prov";
+    w[type].forEach(x=>{const f=el("figure",null,row),i=el("img",null,f);i.src=IMG+"w92"+x.logo_path;i.alt="";el("figcaption",x.provider_name,f)});
+  }
+  if(!any)el("p","Nenhum serviço listado no Brasil no momento.",box);
+  const link=(text,href)=>{const a=el("a",text,box);a.className="btn";a.href=href;a.target="_blank";a.rel="noopener"};
+  if(w?.link)link("Ver links para assistir",w.link);
+  link("Procurar trailer","https://www.youtube.com/results?search_query="+encodeURIComponent((d.title||d.name)+" trailer"));
+  for(const [flag,off,on] of [["fav","Favoritar","Nos favoritos"],["seen","Marcar como visto","Visto"]]){
+    const b=el("button",null,box),paint=()=>{const v=saved[k]?.[flag];b.textContent=v?on:off;b.className=v?"main in":"main"};
+    b.onclick=()=>{saved[k]={...saved[k],t,m:{id:m.id,title:m.title,name:m.name,poster_path:m.poster_path}};saved[k][flag]=!saved[k][flag];store("cineLista",saved);paint()};paint();
+  }
+  box.showModal();box.scrollTop=0;
+}
+const start=()=>{if(key)setup().catch(fail);search(true).catch(fail)};
+$("go").onclick=()=>search(true).catch(fail);
+$("q").onkeydown=e=>{if(e.key=="Enter")$("go").click()};
+$("more").onclick=()=>{page++;search(false).catch(e=>{page--;$("more").hidden=false;fail(e)})};
+$("type").onchange=start;
+$("saveKey").onclick=()=>{key=$("key").value.trim();store("cineKey",key);$("cfg").open=false;start()};
+$("key").value=key;
+start();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
