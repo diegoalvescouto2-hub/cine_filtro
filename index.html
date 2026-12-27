@@ -44,13 +44,11 @@ small,p{color:var(--mut)}
 h1,button.in,.chips button.in,.main{background-image:var(--grad);background-size:300% 100%;animation:luz 8s linear infinite}
 button.in,.chips button.in,.main{border-color:transparent;background-origin:border-box;color:#111}
 h1{width:max-content;-webkit-background-clip:text;background-clip:text;color:transparent}
-.find{border:2px solid transparent;border-radius:16px;background:linear-gradient(#000,#000) padding-box,var(--grad) border-box;background-size:auto,300% 100%;animation:borda 8s linear infinite}
 @keyframes luz{to{background-position:-300% 0}}
 @keyframes borda{to{background-position:0 0,-300% 0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 .sim{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.sim .item:first-child{grid-column:auto;font-size:.8rem}.sim .item:first-child img{aspect-ratio:2/3}
-.find{display:flex;margin-bottom:8px}.find select{width:auto;margin:0;border:0;background:#000;color:var(--ac)}.find #q{flex:1;min-width:0;margin:0;border:0;background:none}
 .find{display:grid;grid-template-columns:8rem minmax(0,1fr);gap:8px}
 </style>
 </head>
@@ -60,13 +58,12 @@ iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 <details id="cfg"><summary>Chave do TMDB</summary>
 <p>Crie uma conta grátis em <a style="color:var(--ac)" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org</a>, peça sua chave de API e cole aqui. Ela fica salva só neste aparelho.</p>
 <input id="key" autocomplete="off" placeholder="Cole a chave"><button class="main" id="saveKey">Salvar chave</button></details>
-<div class="find"><select id="by" aria-label="Buscar por"><option value="title">Título</option><option value="person">Pessoa</option></select><div class="find"><select id="by" aria-label="Buscar por"><option value="title">Título</option><option value="person">Pessoa</option></select><input id="q" type="search" placeholder="Nome do filme ou série"></div>
+<div class="find"><select id="by" aria-label="Buscar por"><option value="title">Título</option><option value="person">Pessoa</option></select><input id="q" type="search" placeholder="Nome"></div>
 <input type="hidden" id="type" value="movie">
-<select id="by" aria-label="Buscar por"><option value="title">Buscar por título</option><option value="person">Buscar por ator ou diretor</option></select>
 <div class="seg"><button data-t="movie" class="in">Filmes</button><button data-t="tv">Séries</button></div>
 <div class="bar"><button id="openF">Filtros</button><select id="sort" aria-label="Ordem"><option value="pop">Mais populares</option><option value="score">Melhor nota</option><option value="new">Mais recentes</option></select></div>
 <div class="chips" id="active"></div>
-<div class="bar"><button class="main" id="go">Buscar</button><button class="main" id="luck">Sortear</button></div>
+<button class="main" id="go">Buscar</button>
 <dialog id="filters">
 <div class="bar"><button id="closeF">Fechar</button><button id="clear">Limpar tudo</button></div>
 <h3>Onde assistir</h3><div class="chips fold" id="services"></div><button class="all" data-for="services">Ver todos</button>
@@ -170,25 +167,6 @@ function filtros(t){
       if(modes.length)p.with_watch_monetization_types=modes.join("|")}
     return p;
 }
-async function sortear(){
-  if(!key)return search(true);
-  const id=++run,t=$("type").value,view=$("view").value,mix=l=>l.map(m=>[Math.random(),m]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
-  $("msg").textContent="Sorteando…";
-  let pick,pages=1;
-  if(view=="fav")pick=mix(await byAge(Object.values(saved).filter(d=>d.fav&&d.t==t).map(d=>d.m),t))[0];
-  else{
-    const p=filtros(t),first=await api(`/discover/${t}`,p);
-    pages=Math.min(first.total_pages,500);
-    for(let n=0;n<4&&!pick&&pages;n++){
-      const page_=1+Math.floor(Math.random()*(n<2?Math.min(pages,20):pages));
-      const r=page_==1?first:await api(`/discover/${t}`,{...p,page:page_});
-      pick=(await byAge(mix(r.results.filter(m=>!(view=="hide"&&saved[t+m.id]?.seen))),t))[0];
-    }
-  }
-  if(id!=run)return;
-  $("msg").textContent=pick?"":"Nada para sortear. Tente tirar algum filtro.";
-  if(pick)await open_(pick,t);
-}
 function fill(hasMore,goal,tries){
   if(hasMore&&$("list").children.length<goal&&tries<4){page++;return search(false,goal,tries+1)}
   $("more").hidden=!hasMore;
@@ -274,12 +252,11 @@ $("closeF").onclick=$("done").onclick=()=>$("filters").close();
 $("filters").onclose=()=>search(true).catch(fail);
 $("view").onchange=active;
 $("dlg").onclose=()=>$("dlg").textContent="";
-$("by").onchange=()=>{$("q").placeholder=$("by").value=="person"?"Nome do ator ou diretor":"Nome do filme ou série"};
+$("by").onchange=()=>{$("q").placeholder=$("by").value=="person"?"Nome do ator ou diretor":"Nome"};
 $("sort").onchange=()=>search(true).catch(fail);
 $("clear").onclick=()=>{chosen().forEach(([,off])=>off());painters.forEach(p=>p());active()};
 document.querySelectorAll(".all").forEach(b=>b.onclick=()=>b.textContent=$(b.dataset.for).classList.toggle("fold")?"Ver todos":"Ver menos");
 document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{$("type").value=b.dataset.t;document.querySelectorAll(".seg button").forEach(x=>x.className=x==b?"in":"");start()});
-$("luck").onclick=()=>sortear().catch(fail);
 $("go").onclick=()=>search(true).catch(fail);
 $("q").onkeydown=e=>{if(e.key=="Enter")$("go").click()};
 $("more").onclick=()=>{page++;search(false).catch(e=>{page--;$("more").hidden=false;fail(e)})};
