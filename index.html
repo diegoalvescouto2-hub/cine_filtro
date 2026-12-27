@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#141414">
+<meta name="theme-color" content="#121018">
 <link rel="icon" href="icon-192.png">
 <title>Cine filtro: filmes, séries e onde assistir</title>
 <style>
 @import url("https://fonts.googleapis.com/css2?family=Bungee&family=Space+Grotesk:wght@400;700&display=swap");
-:root{color-scheme:dark;--bg:#141414;--card:#1f1f22;--tx:#f5f5f7;--mut:#9a9aa5;--ac:#d6ff3f;--no:#ff5c93}
+:root{color-scheme:dark;--bg:#121018;--card:#1d1a27;--tx:#f5f5f7;--mut:#9a9aa5;--ac:#c4a7ff;--no:#ff6b6b}
 *{box-sizing:border-box}
 body{margin:0 auto;max-width:640px;padding:16px;background:var(--bg);color:var(--tx);font:16px/1.5 'Space Grotesk',system-ui,sans-serif}
 h1{font:1.6rem Bungee,system-ui;color:var(--ac);margin:0}
@@ -39,6 +39,15 @@ small,p{color:var(--mut)}
 .fold button:nth-child(n+7):not(.in):not(.out){display:none}
 .all{border:0;background:none;color:var(--ac);padding:0}
 .done{position:sticky;bottom:0}
+
+:root{--grad:linear-gradient(100deg,#a78bfa,#f472b6,#fb923c,#f472b6,#a78bfa)}
+h1,button.in,.chips button.in,.main{background-image:var(--grad);background-size:300% 100%;animation:luz 8s linear infinite}
+button.in,.chips button.in,.main{border-color:transparent;background-origin:border-box;color:#111}
+h1{width:max-content;-webkit-background-clip:text;background-clip:text;color:transparent}
+#q{border:2px solid transparent;background:linear-gradient(#000,#000) padding-box,var(--grad) border-box;background-size:auto,300% 100%;animation:borda 8s linear infinite}
+@keyframes luz{to{background-position:-300% 0}}
+@keyframes borda{to{background-position:0 0,-300% 0}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
 <body>
