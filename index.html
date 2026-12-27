@@ -54,6 +54,8 @@ iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 .cast button{flex:0 0 84px;padding:0;border:0;background:none;font-size:.75rem;line-height:1.3;display:flex;flex-direction:column;align-items:center;text-align:center}
 .cast img,.cast .ph{width:72px;height:72px;flex:none;aspect-ratio:1;border-radius:50%;object-fit:cover;margin-bottom:4px}
 .wide{width:100%}
+#wanted{margin:12px 0;padding:12px 14px;border:2px solid var(--ac);border-radius:16px}#wanted h2{font-size:1rem;margin:0 0 8px;color:var(--ac)}
+#wantedRow button{flex-basis:96px}#wantedRow img,#wantedRow .ph{width:96px;height:144px;aspect-ratio:2/3;border-radius:10px}
 #activeBox{margin:12px 0;padding:12px 14px;background:var(--card);border:1px solid #38383f;border-radius:16px}
 .head{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .head h2{font-size:1rem;margin:0}
@@ -96,6 +98,7 @@ iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 <h3>Minha lista</h3><select id="view" aria-label="Minha lista"><option value="">Mostrar tudo</option><option value="hide">Esconder os já vistos</option><option value="fav">Só favoritos</option><option value="want">Só Quero ver</option></select>
 <button class="main done" id="done">Ver resultados</button>
 </dialog>
+<section id="wanted" aria-labelledby="wantedTitle" hidden><h2 id="wantedTitle">Do seu Quero ver, disponível agora</h2><small id="wantedMsg"></small><div class="cast" id="wantedRow"></div></section>
 <p id="msg" role="status"></p>
 <div id="list"></div>
 <button class="main" id="more" hidden>Carregar mais</button>
@@ -127,7 +130,7 @@ async function setup(){
     const b=el("button",x.provider_name,$("services")),i=x.provider_id;b.dataset.id=i;serviceNames[i]=x.provider_name;
     b.className=subs.includes(i)?"in":"";b.setAttribute("aria-pressed",subs.includes(i));
     b.onclick=()=>{subs=subs.includes(i)?subs.filter(s=>s!=i):[...subs,i];store("cineServicos",subs);b.className=subs.includes(i)?"in":"";b.setAttribute("aria-pressed",subs.includes(i));active()}});
-  active();
+  active();wanted();
 }
 const MODES=[["flatrate","Por assinatura"],["free","Grátis"],["ads","Grátis com anúncios"],["rent","Alugar"],["buy","Comprar"]];
 let modes=load("cineModos",MODES.map(x=>x[0])),ages=load("cineIdades",[]);
@@ -138,15 +141,58 @@ toggles("modes",MODES,()=>modes,v=>{modes=v;store("cineModos",v)});
 toggles("ages",["L","10","12","14","16","18"].map(a=>[a,a=="L"?"Livre":a+" anos"]),()=>ages,v=>{ages=v;store("cineIdades",v)});
 const rating=(d,t)=>{const br=(t=="movie"?d.release_dates:d.content_ratings)?.results.find(x=>x.iso_3166_1=="BR");
   return (t=="movie"?br?.release_dates.map(x=>x.certification).find(Boolean):br?.rating)||""};
-// full: na busca por nome o TMDB não filtra, então confere tema, país e duração nos detalhes
+// dados de cada título ficam guardados por 6 horas: não precisa perguntar de novo ao TMDB
+const TTL=216e5,pending={};
+let info=load("cineInfo",{}),infoTimer;
+function keep(){clearTimeout(infoTimer);infoTimer=setTimeout(()=>{
+  const fresh=Object.entries(info).filter(x=>Date.now()-x[1].at<TTL).sort((a,b)=>b[1].at-a[1].at).slice(0,600);
+  info=Object.fromEntries(fresh);try{localStorage.setItem("cineInfo",JSON.stringify(info))}catch(e){}},500)}
+// no máximo 8 consultas ao mesmo tempo
+let busy=0;const queue=[];
+async function limit(fn){if(busy>=8)await new Promise(r=>queue.push(r));else busy++;
+  try{return await fn()}finally{queue.length?queue.shift()():busy--}}
+function details(id,t){
+  const k=t+id;
+  if(Date.now()-info[k]?.at<TTL)return Promise.resolve(info[k]);
+  return pending[k]??=limit(()=>api(`/${t}/${id}`,{append_to_response:"keywords,watch/providers,"+(t=="movie"?"release_dates":"content_ratings")})).then(d=>{
+    const w=d["watch/providers"]?.results.BR||{},prov={};
+    MODES.forEach(([m])=>prov[m]=(w[m]||[]).map(x=>x.provider_id));
+    info[k]={at:Date.now(),age:rating(d,t),min:(t=="movie"?d.runtime:d.episode_run_time?.[0])||0,country:d.origin_country||[],
+      kw:(d.keywords?.keywords||d.keywords?.results||[]).map(x=>x.id),cos:(d.production_companies||[]).map(x=>x.id),prov};
+    keep();return info[k]}).finally(()=>delete pending[k]);
+}
+// full: na busca por nome ou pessoa o TMDB não filtra, então o app confere todos os filtros
 async function byAge(list,t,full){
-  const th=full?themes.map(n=>kwIds[n]):[],country=full?$("country").value:"",max=full?+$("runtime").value:0;
-  if(!ages.length&&!th.length&&!country&&!max)return list;
-  const extra=(t=="movie"?"release_dates":"content_ratings")+(th.length?",keywords":"");
-  const ok=await Promise.all(list.map(m=>api(`/${t}/${m.id}`,{append_to_response:extra}).then(d=>{
-    const min=t=="movie"?d.runtime:d.episode_run_time?.[0],kw=d.keywords?.keywords||d.keywords?.results||[];
-    return (!ages.length||ages.includes(rating(d,t)))&&(!th.length||kw.some(k=>th.includes(k.id)))&&(!country||d.origin_country?.includes(country))&&(!max||(min>0&&min<=max))})));
+  if(full){
+    const min=+$("score").value,year=$("year").value,inc=Object.keys(genres).filter(g=>genres[g]=="in"),exc=Object.keys(genres).filter(g=>genres[g]=="out");
+    // primeiro o que dá para conferir sem consultar nada
+    list=list.filter(m=>{const g=(m.genre_ids||[]).map(String);
+      return (!min||(m.vote_average>=min&&m.vote_count>=200))&&(!year||(m.release_date||m.first_air_date||"")>=year)&&inc.every(x=>g.includes(x))&&!exc.some(x=>g.includes(x))});
+  }
+  const th=full?themes.map(n=>kwIds[n]):[],country=full?$("country").value:"",max=full?+$("runtime").value:0,st=full?studios:[];
+  const part=full&&modes.length&&modes.length<MODES.length,where=full&&(subs.length||part);
+  if(!ages.length&&!th.length&&!country&&!max&&!st.length&&!where)return list;
+  const ok=await Promise.all(list.map(m=>details(m.id,t).then(d=>
+    (!ages.length||ages.includes(d.age))&&(!th.length||d.kw.some(k=>th.includes(k)))&&(!country||d.country.includes(country))&&
+    (!max||(d.min>0&&d.min<=max))&&(!st.length||d.cos.some(c=>st.includes(c)))&&
+    (!where||(modes.length?modes:MODES.map(x=>x[0])).some(x=>d.prov[x].some(i=>!subs.length||subs.includes(i)))))));
   return list.filter((m,i)=>ok[i]);
+}
+// itens de "Quero ver" que estão nos serviços marcados, incluídos na assinatura ou grátis
+let wrun=0;
+async function wanted(){
+  const id=++wrun,box=$("wanted"),row=$("wantedRow"),list=Object.values(saved).filter(d=>d.want&&!d.seen);
+  if(!key||!list.length){box.hidden=true;return}
+  if(!subs.length){box.hidden=false;row.textContent="";$("wantedMsg").textContent="Marque seus serviços em Filtros, em Onde assistir, para ver o que da sua lista Quero ver já está disponível.";return}
+  const res=await Promise.all(list.map(d=>details(d.m.id,d.t).then(i=>({d,ids:[...i.prov.flatrate,...i.prov.free,...i.prov.ads].filter(x=>subs.includes(x))})).catch(()=>null)));
+  if(id!=wrun)return;
+  const found=res.filter(x=>x?.ids.length),failed=res.filter(x=>!x).length;
+  row.textContent="";box.hidden=false;
+  $("wantedMsg").textContent=(found.length?"":"Nada da sua lista Quero ver está nos seus serviços por enquanto.")+(failed?` Não foi possível conferir ${failed} título(s).`:"");
+  found.forEach(({d,ids})=>{const b=el("button",null,row);
+    if(d.m.poster_path){const i=el("img",null,b);i.src=IMG+"w185"+d.m.poster_path;i.alt=""}else el("span",null,b).className="ph";
+    el("span",d.m.title||d.m.name,b);el("small",[...new Set(ids.map(x=>serviceNames[x]).filter(Boolean))].join(", "),b);
+    b.onclick=()=>open_(d.m,d.t).catch(fail)});
 }
 const YEAR=new Date().getFullYear();
 const STUDIOS=[[3,"Pixar"],[521,"DreamWorks"],[6125,"Disney Animation"],[6704,"Illumination"],[10342,"Studio Ghibli"],[2251,"Sony Animation"],[420,"Marvel Studios"],[1,"Lucasfilm"],[174,"Warner Bros."],[33,"Universal"],[41077,"A24"]];
@@ -228,7 +274,7 @@ function fill(hasMore,goal,tries){
 async function search(reset,goal,tries=0){
   if(!key){$("cfg").open=true;$("msg").textContent="Salve sua chave do TMDB para começar.";return}
   const id=++run,t=$("type").value,q=$("q").value.trim(),view=$("view").value;
-  if(reset){page=1;$("list").textContent=""}goal??=$("list").children.length+12;$("more").hidden=true;
+  if(reset){page=1;$("list").textContent="";wanted()}goal??=$("list").children.length+12;$("more").hidden=true;
   if(view=="fav"||view=="want"){const f=await byAge(Object.values(saved).filter(d=>d[view]&&d.t==t).map(d=>d.m),t);if(id!=run)return;f.forEach(m=>card(m,t));
     $("msg").textContent=f.length?(view=="fav"?"Seus favoritos":"Sua lista Quero ver")+" (só a classificação se aplica).":"Nada nesta lista ainda.";return}
   $("msg").textContent="Buscando…";
@@ -244,7 +290,7 @@ async function search(reset,goal,tries=0){
   const list=t=="tv"||q?await byAge(r.results,t,!!q):r.results;
   if(id!=run)return;
   list.forEach(m=>card(m,t));
-  $("msg").textContent=!$("list").children.length?"Nada nesta página. Tire algum filtro ou carregue mais.":q?"Busca por nome: os filtros de estúdio, gênero, ano, nota, serviço e forma de assistir não se aplicam.":"";
+  $("msg").textContent=!$("list").children.length?"Nada nesta página. Tire algum filtro ou carregue mais.":"";
   return fill(page<r.total_pages,goal,tries);
 }
 let found=[],picked=null;
@@ -254,9 +300,7 @@ async function person(id,t,q,goal,tries){
     if(id!=run)return;
     if(!who){$("msg").textContent="Ninguém encontrado com esse nome.";return}
     const c=await api(`/person/${who.id}/combined_credits`);
-    const min=+$("score").value,year=$("year").value,inc=Object.keys(genres).filter(g=>genres[g]=="in"),exc=Object.keys(genres).filter(g=>genres[g]=="out");
-    const list=[...c.cast,...c.crew.filter(x=>x.job=="Director"||x.job=="Creator")].filter(m=>{const g=(m.genre_ids||[]).map(String);
-      return m.media_type==t&&(!min||m.vote_average>=min)&&(!year||(m.release_date||m.first_air_date||"")>=year)&&inc.every(x=>g.includes(x))&&!exc.some(x=>g.includes(x))});
+    const list=[...c.cast,...c.crew.filter(x=>x.job=="Director"||x.job=="Creator")].filter(m=>m.media_type==t);
     if(id!=run)return;
     const order=$("sort").value,key_=m=>order=="score"?m.vote_average:order=="new"?Date.parse(m.release_date||m.first_air_date)||0:m.popularity;
     found=[...new Map(list.map(m=>[m.id,m])).values()].sort((a,b)=>key_(b)-key_(a));
@@ -265,7 +309,7 @@ async function person(id,t,q,goal,tries){
   const part=await byAge(found.slice((page-1)*20,page*20),t,true);
   if(id!=run)return;
   part.forEach(m=>card(m,t));
-  $("msg").textContent=`Trabalhos de ${found.who}. Os filtros de estúdio, serviço e forma de assistir não se aplicam.`+($("list").children.length?"":" Nada nesta página.");
+  $("msg").textContent=`Trabalhos de ${found.who}. `+($("list").children.length?"":" Nada nesta página.");
   return fill(page*20<found.length,goal,tries);
 }
 const goPerson=p=>{picked={id:p.id,name:p.name};$("by").value="person";$("q").value=p.name;$("view").value="";$("dlg").close();$("people").close();active();search(true).catch(fail);scrollTo(0,0)};
@@ -336,7 +380,7 @@ $("openF").onclick=()=>$("filters").showModal();
 $("closeF").onclick=$("done").onclick=()=>$("filters").close();
 $("filters").onclose=()=>search(true).catch(fail);
 $("view").onchange=active;
-$("dlg").onclose=()=>$("dlg").textContent="";
+$("dlg").onclose=()=>{$("dlg").textContent="";wanted()};
 $("by").onchange=()=>{$("q").placeholder=$("by").value=="person"?"Nome do ator ou diretor":"Nome"};
 $("openP").onclick=()=>{if(!key){$("cfg").open=true;$("msg").textContent="Salve sua chave do TMDB para começar.";return}$("people").showModal();if(!seen.size)catalog(true).catch(pfail)};
 $("closeP").onclick=()=>$("people").close();
