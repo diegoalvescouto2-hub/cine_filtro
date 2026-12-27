@@ -77,6 +77,7 @@ iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 <dialog id="filters">
 <div class="bar"><button id="closeF">Fechar</button><button id="clear">Limpar tudo</button></div>
 <h3>Onde assistir</h3><div class="chips fold" id="services"></div><button class="all" data-for="services">Ver todos</button>
+<h3>Estúdios</h3><div class="chips" id="studios"></div>
 <h3>Como assistir</h3><div class="chips" id="modes"></div>
 <h3>Classificação</h3><div class="chips" id="ages"></div>
 <h3>Gêneros</h3><p>1 toque inclui, 2 excluem, 3 limpam.</p><div class="chips fold" id="genres"></div><button class="all" data-for="genres">Ver todos</button>
@@ -134,6 +135,9 @@ async function byAge(list,t){
   return list.filter((m,i)=>ok[i]);
 }
 const YEAR=new Date().getFullYear();
+const STUDIOS=[[3,"Pixar"],[521,"DreamWorks"],[6125,"Disney Animation"],[6704,"Illumination"],[10342,"Studio Ghibli"],[2251,"Sony Animation"],[420,"Marvel Studios"],[1,"Lucasfilm"],[174,"Warner Bros."],[33,"Universal"],[41077,"A24"]];
+let studios=load("cineEstudios",[]);
+toggles("studios",STUDIOS,()=>studios,v=>{studios=v;store("cineEstudios",v)});
 function single(box,input,list){list.forEach(([v,label])=>{const b=el("button",label,$(box)),paint=()=>{const on=$(input).value==v;b.className=on?"in":"";b.setAttribute("aria-pressed",on)};
   b.onclick=()=>{$(input).value=v;painters.forEach(p=>p());active()};painters.push(paint);paint()})}
 single("scores","score",[["","Qualquer"],["6","6+"],["7","7+"],["8","8+"]]);
@@ -143,6 +147,7 @@ function chosen(){
   const out=[],chip=(text,off)=>out.push([text,off]),label=(box,v)=>[...$(box).children].find(b=>b.className=="in")?.textContent;
   subs.forEach(i=>chip(serviceNames[i]||"Serviço",()=>{subs=subs.filter(x=>x!=i);store("cineServicos",subs);$("services").querySelector(`[data-id="${i}"]`)?.classList.remove("in")}));
   if(modes.length&&modes.length<MODES.length)chip(MODES.filter(x=>modes.includes(x[0])).map(x=>x[1]).join(", "),()=>{modes=MODES.map(x=>x[0]);store("cineModos",modes)});
+  studios.forEach(i=>chip(STUDIOS.find(x=>x[0]==i)?.[1],()=>{studios=studios.filter(x=>x!=i);store("cineEstudios",studios)}));
   ages.forEach(a=>chip(a=="L"?"Livre":a+" anos",()=>{ages=ages.filter(x=>x!=a);store("cineIdades",ages)}));
   Object.keys(genres).filter(g=>genres[g]).forEach(g=>chip((genres[g]=="in"?"+ ":"− ")+names[g],()=>{delete genres[g];$("genres").querySelector(`[data-id="${g}"]`).className=""}));
   if($("score").value)chip("Nota "+label("scores"),()=>$("score").value="");
@@ -175,6 +180,7 @@ function filtros(t){
     if(subs.length||(modes.length&&modes.length<MODES.length)){p.watch_region="BR";
       if(subs.length)p.with_watch_providers=subs.join("|");
       if(modes.length)p.with_watch_monetization_types=modes.join("|")}
+    if(studios.length)p.with_companies=studios.join("|");
     return p;
 }
 function fill(hasMore,goal,tries){
@@ -198,7 +204,7 @@ async function search(reset,goal,tries=0){
   const list=t=="tv"||q?await byAge(r.results,t):r.results;
   if(id!=run)return;
   list.forEach(m=>card(m,t));
-  $("msg").textContent=!$("list").children.length?"Nada nesta página. Tire algum filtro ou carregue mais.":q?"Busca por nome: os filtros de gênero, ano, nota, serviço e forma de assistir não se aplicam.":"";
+  $("msg").textContent=!$("list").children.length?"Nada nesta página. Tire algum filtro ou carregue mais.":q?"Busca por nome: os filtros de estúdio, gênero, ano, nota, serviço e forma de assistir não se aplicam.":"";
   return fill(page<r.total_pages,goal,tries);
 }
 let found=[],picked=null;
@@ -219,7 +225,7 @@ async function person(id,t,q,goal,tries){
   const part=await byAge(found.slice((page-1)*20,page*20),t);
   if(id!=run)return;
   part.forEach(m=>card(m,t));
-  $("msg").textContent=`Trabalhos de ${found.who}. Os filtros de serviço e forma de assistir não se aplicam.`+($("list").children.length?"":" Nada nesta página.");
+  $("msg").textContent=`Trabalhos de ${found.who}. Os filtros de estúdio, serviço e forma de assistir não se aplicam.`+($("list").children.length?"":" Nada nesta página.");
   return fill(page*20<found.length,goal,tries);
 }
 const goPerson=p=>{picked={id:p.id,name:p.name};$("by").value="person";$("q").value=p.name;$("view").value="";$("dlg").close();$("people").close();active();search(true).catch(fail);scrollTo(0,0)};
