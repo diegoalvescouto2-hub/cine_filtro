@@ -44,12 +44,14 @@ small,p{color:var(--mut)}
 h1,button.in,.chips button.in,.main{background-image:var(--grad);background-size:300% 100%;animation:luz 8s linear infinite}
 button.in,.chips button.in,.main{border-color:transparent;background-origin:border-box;color:#111}
 h1{width:max-content;-webkit-background-clip:text;background-clip:text;color:transparent}
-#q{border:2px solid transparent;background:linear-gradient(#000,#000) padding-box,var(--grad) border-box;background-size:auto,300% 100%;animation:borda 8s linear infinite}
+.find{border:2px solid transparent;border-radius:16px;background:linear-gradient(#000,#000) padding-box,var(--grad) border-box;background-size:auto,300% 100%;animation:borda 8s linear infinite}
 @keyframes luz{to{background-position:-300% 0}}
 @keyframes borda{to{background-position:0 0,-300% 0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 .sim{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.sim .item:first-child{grid-column:auto;font-size:.8rem}.sim .item:first-child img{aspect-ratio:2/3}
+.find{display:flex;margin-bottom:8px}.find select{width:auto;margin:0;border:0;background:#000;color:var(--ac)}.find #q{flex:1;min-width:0;margin:0;border:0;background:none}
+.find{display:grid;grid-template-columns:8rem minmax(0,1fr);gap:8px}
 </style>
 </head>
 <body>
@@ -58,13 +60,13 @@ iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 <details id="cfg"><summary>Chave do TMDB</summary>
 <p>Crie uma conta grátis em <a style="color:var(--ac)" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org</a>, peça sua chave de API e cole aqui. Ela fica salva só neste aparelho.</p>
 <input id="key" autocomplete="off" placeholder="Cole a chave"><button class="main" id="saveKey">Salvar chave</button></details>
-<input id="q" type="search" placeholder="Nome do filme ou série">
+<div class="find"><select id="by" aria-label="Buscar por"><option value="title">Título</option><option value="person">Pessoa</option></select><div class="find"><select id="by" aria-label="Buscar por"><option value="title">Título</option><option value="person">Pessoa</option></select><input id="q" type="search" placeholder="Nome do filme ou série"></div>
 <input type="hidden" id="type" value="movie">
 <select id="by" aria-label="Buscar por"><option value="title">Buscar por título</option><option value="person">Buscar por ator ou diretor</option></select>
 <div class="seg"><button data-t="movie" class="in">Filmes</button><button data-t="tv">Séries</button></div>
 <div class="bar"><button id="openF">Filtros</button><select id="sort" aria-label="Ordem"><option value="pop">Mais populares</option><option value="score">Melhor nota</option><option value="new">Mais recentes</option></select></div>
 <div class="chips" id="active"></div>
-<button class="main" id="go">Buscar</button>
+<div class="bar"><button class="main" id="go">Buscar</button><button class="main" id="luck">Sortear</button></div>
 <dialog id="filters">
 <div class="bar"><button id="closeF">Fechar</button><button id="clear">Limpar tudo</button></div>
 <h3>Onde assistir</h3><div class="chips fold" id="services"></div><button class="all" data-for="services">Ver todos</button>
@@ -151,16 +153,8 @@ function card(m,t){
   if(m.poster_path){const i=el("img",null,b);i.src=IMG+"w500"+m.poster_path;i.alt="";i.loading="lazy"}else el("span",null,b).className="ph";
   el("span",m.title||m.name,b);b.onclick=()=>open_(m,t).catch(fail);
 }
-async function search(reset){
-  if(!key){$("cfg").open=true;$("msg").textContent="Salve sua chave do TMDB para começar.";return}
-  const id=++run,t=$("type").value,q=$("q").value.trim(),view=$("view").value;
-  if(reset){page=1;$("list").textContent=""}$("more").hidden=true;
-  if(view=="fav"){const f=await byAge(Object.values(saved).filter(d=>d.fav&&d.t==t).map(d=>d.m),t);if(id!=run)return;f.forEach(m=>card(m,t));
-    $("msg").textContent=f.length?"Seus favoritos (os outros filtros não se aplicam).":"Nenhum favorito ainda.";return}
-  $("msg").textContent="Buscando…";
-  if(q&&$("by").value=="person")return person(id,t,q);
-  const date=t=="movie"?"primary_release_date":"first_air_date",p={page,include_adult:false};
-  if(q)p.query=q;else{
+function filtros(t){
+    const date=t=="movie"?"primary_release_date":"first_air_date",p={include_adult:false};
     const s=$("sort").value;
     p.sort_by={pop:"popularity.desc",score:"vote_average.desc",new:date+".desc"}[s];
     if(s=="score"||$("score").value)p["vote_count.gte"]=200;
@@ -174,17 +168,53 @@ async function search(reset){
     if(subs.length||(modes.length&&modes.length<MODES.length)){p.watch_region="BR";
       if(subs.length)p.with_watch_providers=subs.join("|");
       if(modes.length)p.with_watch_monetization_types=modes.join("|")}
+    return p;
+}
+async function sortear(){
+  if(!key)return search(true);
+  const id=++run,t=$("type").value,view=$("view").value,mix=l=>l.map(m=>[Math.random(),m]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+  $("msg").textContent="Sorteando…";
+  let pick,pages=1;
+  if(view=="fav")pick=mix(await byAge(Object.values(saved).filter(d=>d.fav&&d.t==t).map(d=>d.m),t))[0];
+  else{
+    const p=filtros(t),first=await api(`/discover/${t}`,p);
+    pages=Math.min(first.total_pages,500);
+    for(let n=0;n<4&&!pick&&pages;n++){
+      const page_=1+Math.floor(Math.random()*(n<2?Math.min(pages,20):pages));
+      const r=page_==1?first:await api(`/discover/${t}`,{...p,page:page_});
+      pick=(await byAge(mix(r.results.filter(m=>!(view=="hide"&&saved[t+m.id]?.seen))),t))[0];
+    }
+  }
+  if(id!=run)return;
+  $("msg").textContent=pick?"":"Nada para sortear. Tente tirar algum filtro.";
+  if(pick)await open_(pick,t);
+}
+function fill(hasMore,goal,tries){
+  if(hasMore&&$("list").children.length<goal&&tries<4){page++;return search(false,goal,tries+1)}
+  $("more").hidden=!hasMore;
+}
+async function search(reset,goal,tries=0){
+  if(!key){$("cfg").open=true;$("msg").textContent="Salve sua chave do TMDB para começar.";return}
+  const id=++run,t=$("type").value,q=$("q").value.trim(),view=$("view").value;
+  if(reset){page=1;$("list").textContent=""}goal??=$("list").children.length+12;$("more").hidden=true;
+  if(view=="fav"){const f=await byAge(Object.values(saved).filter(d=>d.fav&&d.t==t).map(d=>d.m),t);if(id!=run)return;f.forEach(m=>card(m,t));
+    $("msg").textContent=f.length?"Seus favoritos (os outros filtros não se aplicam).":"Nenhum favorito ainda.";return}
+  $("msg").textContent="Buscando…";
+  if(q&&$("by").value=="person")return person(id,t,q,goal,tries);
+  const date=t=="movie"?"primary_release_date":"first_air_date",p={page,include_adult:false};
+  if(q)p.query=q;else{
+    Object.assign(p,filtros(t));
   }
   const r=await api(`/${q?"search":"discover"}/${t}`,p);
   if(id!=run)return;
   const list=t=="tv"||q?await byAge(r.results,t):r.results;
   if(id!=run)return;
   list.forEach(m=>card(m,t));
-  $("more").hidden=page>=r.total_pages;
   $("msg").textContent=!$("list").children.length?"Nada nesta página. Tire algum filtro ou carregue mais.":q?"Busca por nome: os filtros de gênero, ano, nota, serviço e forma de assistir não se aplicam.":"";
+  return fill(page<r.total_pages,goal,tries);
 }
 let found=[];
-async function person(id,t,q){
+async function person(id,t,q,goal,tries){
   if(page==1){
     const who=(await api("/search/person",{query:q,include_adult:false})).results[0];
     if(id!=run)return;
@@ -200,8 +230,9 @@ async function person(id,t,q){
   }
   const part=await byAge(found.slice((page-1)*20,page*20),t);
   if(id!=run)return;
-  part.forEach(m=>card(m,t));$("more").hidden=page*20>=found.length;
+  part.forEach(m=>card(m,t));
   $("msg").textContent=`Trabalhos de ${found.who}. Os filtros de serviço e forma de assistir não se aplicam.`+($("list").children.length?"":" Nada nesta página.");
+  return fill(page*20<found.length,goal,tries);
 }
 async function open_(m,t){
   const d=await api(`/${t}/${m.id}`,{append_to_response:"videos,recommendations,watch/providers,"+(t=="movie"?"release_dates":"content_ratings"),include_video_language:"pt,en,null"}),box=$("dlg"),k=t+m.id;
@@ -248,6 +279,7 @@ $("sort").onchange=()=>search(true).catch(fail);
 $("clear").onclick=()=>{chosen().forEach(([,off])=>off());painters.forEach(p=>p());active()};
 document.querySelectorAll(".all").forEach(b=>b.onclick=()=>b.textContent=$(b.dataset.for).classList.toggle("fold")?"Ver todos":"Ver menos");
 document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{$("type").value=b.dataset.t;document.querySelectorAll(".seg button").forEach(x=>x.className=x==b?"in":"");start()});
+$("luck").onclick=()=>sortear().catch(fail);
 $("go").onclick=()=>search(true).catch(fail);
 $("q").onkeydown=e=>{if(e.key=="Enter")$("go").click()};
 $("more").onclick=()=>{page++;search(false).catch(e=>{page--;$("more").hidden=false;fail(e)})};
