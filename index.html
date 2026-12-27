@@ -54,6 +54,13 @@ iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 .cast button{flex:0 0 84px;padding:0;border:0;background:none;font-size:.75rem;line-height:1.3;display:flex;flex-direction:column;align-items:center;text-align:center}
 .cast img,.cast .ph{width:72px;height:72px;flex:none;aspect-ratio:1;border-radius:50%;object-fit:cover;margin-bottom:4px}
 .wide{width:100%}
+#activeBox{margin:12px 0;padding:12px 14px;background:var(--card);border:1px solid #38383f;border-radius:16px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.head h2{font-size:1rem;margin:0}
+.group{border-top:1px solid #38383f;margin-top:10px;padding-top:8px}
+.group small{display:block;margin-bottom:4px}
+.group .chips{margin:0}
+.group button{background:var(--bg);font-size:.85rem}
 </style>
 </head>
 <body>
@@ -66,7 +73,6 @@ iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 <input type="hidden" id="type" value="movie">
 <div class="seg"><button data-t="movie" class="in">Filmes</button><button data-t="tv">Séries</button></div>
 <div class="bar"><button id="openF">Filtros</button><select id="sort" aria-label="Ordem"><option value="pop">Mais populares</option><option value="score">Melhor nota</option><option value="new">Mais recentes</option></select></div>
-<div class="chips" id="active"></div>
 <button class="btn wide" id="openP">Atores e diretores</button>
 <dialog id="people"><button id="closeP">Fechar</button>
 <div class="seg" style="margin-top:8px"><button data-d="Acting" class="in">Atores</button><button data-d="Directing">Diretores</button></div>
@@ -74,6 +80,7 @@ iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px}
 <p id="pmsg" aria-live="polite"></p><div class="sim" id="plist"></div>
 <button class="main" id="pmore" hidden>Carregar mais</button></dialog>
 <button class="main" id="go">Buscar</button>
+<section id="activeBox" aria-labelledby="activeTitle" hidden><div class="head"><h2 id="activeTitle">Filtros ativos</h2><button class="all" id="clearActive">Limpar tudo</button></div><div id="active"></div></section>
 <dialog id="filters">
 <div class="bar"><button id="closeF">Fechar</button><button id="clear">Limpar tudo</button></div>
 <h3>Onde assistir</h3><div class="chips fold" id="services"></div><button class="all" data-for="services">Ver todos</button>
@@ -164,23 +171,28 @@ single("countries","country",[["","Qualquer"],["BR","Brasil"],["US","Estados Uni
 single("runtimes","runtime",[["","Qualquer"],["30","Até 30 min"],["60","Até 60 min"],["90","Até 90 min"],["120","Até 2 horas"]]);
 let names={},serviceNames={};
 function chosen(){
-  const out=[],chip=(text,off)=>out.push([text,off]),label=(box,v)=>[...$(box).children].find(b=>b.className=="in")?.textContent;
-  subs.forEach(i=>chip(serviceNames[i]||"Serviço",()=>{subs=subs.filter(x=>x!=i);store("cineServicos",subs);$("services").querySelector(`[data-id="${i}"]`)?.classList.remove("in")}));
-  if(modes.length&&modes.length<MODES.length)chip(MODES.filter(x=>modes.includes(x[0])).map(x=>x[1]).join(", "),()=>{modes=MODES.map(x=>x[0]);store("cineModos",modes)});
-  themes.forEach(n=>chip(THEMES.find(x=>x[0]==n)?.[1],()=>{themes=themes.filter(x=>x!=n);store("cineTemas",themes)}));
-  studios.forEach(i=>chip(STUDIOS.find(x=>x[0]==i)?.[1],()=>{studios=studios.filter(x=>x!=i);store("cineEstudios",studios)}));
-  ages.forEach(a=>chip(a=="L"?"Livre":a+" anos",()=>{ages=ages.filter(x=>x!=a);store("cineIdades",ages)}));
-  Object.keys(genres).filter(g=>genres[g]).forEach(g=>chip((genres[g]=="in"?"+ ":"− ")+names[g],()=>{delete genres[g];$("genres").querySelector(`[data-id="${g}"]`).className=""}));
-  if($("score").value)chip("Nota "+label("scores"),()=>$("score").value="");
-  if($("year").value)chip(label("years"),()=>$("year").value="");
-  if($("country").value)chip(label("countries"),()=>$("country").value="");
-  if($("runtime").value)chip(label("runtimes"),()=>$("runtime").value="");
-  if($("view").value)chip($("view").selectedOptions[0].text,()=>$("view").value="");
+  const out=[],chip=(group,text,off)=>out.push([text,off,group]),label=(box,v)=>[...$(box).children].find(b=>b.className=="in")?.textContent;
+  subs.forEach(i=>chip("Onde assistir",serviceNames[i]||"Serviço",()=>{subs=subs.filter(x=>x!=i);store("cineServicos",subs);$("services").querySelector(`[data-id="${i}"]`)?.classList.remove("in")}));
+  if(modes.length&&modes.length<MODES.length)chip("Como assistir",MODES.filter(x=>modes.includes(x[0])).map(x=>x[1]).join(", "),()=>{modes=MODES.map(x=>x[0]);store("cineModos",modes)});
+  themes.forEach(n=>chip("Temas",THEMES.find(x=>x[0]==n)?.[1],()=>{themes=themes.filter(x=>x!=n);store("cineTemas",themes)}));
+  studios.forEach(i=>chip("Estúdios",STUDIOS.find(x=>x[0]==i)?.[1],()=>{studios=studios.filter(x=>x!=i);store("cineEstudios",studios)}));
+  ages.forEach(a=>chip("Classificação",a=="L"?"Livre":a+" anos",()=>{ages=ages.filter(x=>x!=a);store("cineIdades",ages)}));
+  Object.keys(genres).filter(g=>genres[g]).forEach(g=>chip("Gêneros",(genres[g]=="in"?"+ ":"− ")+names[g],()=>{delete genres[g];$("genres").querySelector(`[data-id="${g}"]`).className=""}));
+  if($("score").value)chip("Nota","Nota "+label("scores"),()=>$("score").value="");
+  if($("year").value)chip("Lançamento",label("years"),()=>$("year").value="");
+  if($("country").value)chip("País de origem",label("countries"),()=>$("country").value="");
+  if($("runtime").value)chip("Duração",label("runtimes"),()=>$("runtime").value="");
+  if($("view").value)chip("Minha lista",$("view").selectedOptions[0].text,()=>$("view").value="");
   return out;
 }
 function active(){
-  const list=chosen();$("active").textContent="";$("openF").textContent="Filtros"+(list.length?" · "+list.length:"");
-  list.forEach(([text,off])=>el("button",text+" ×",$("active")).onclick=()=>{off();painters.forEach(p=>p());active();search(true).catch(fail)});
+  const list=chosen(),boxes={};$("active").textContent="";$("activeBox").hidden=!list.length;
+  $("openF").textContent="Filtros"+(list.length?" · "+list.length:"");
+  list.forEach(([text,off,group])=>{
+    if(!boxes[group]){const g=el("div",null,$("active"));g.className="group";el("small",group,g);boxes[group]=el("div",null,g);boxes[group].className="chips"}
+    const b=el("button",text+" ×",boxes[group]);b.setAttribute("aria-label","Remover "+text);
+    b.onclick=()=>{off();painters.forEach(p=>p());active();search(true).catch(fail)};
+  });
 }
 function card(m,t){
   if($("view").value=="hide"&&saved[t+m.id]?.seen)return;
@@ -328,6 +340,7 @@ document.querySelectorAll("#people .seg button").forEach(b=>b.onclick=()=>{dep=b
 $("pq").onkeydown=e=>{if(e.key=="Enter")catalog(true).catch(pfail)};
 $("pq").onsearch=()=>catalog(true).catch(pfail);
 $("pmore").onclick=()=>{ppage++;catalog(false).catch(e=>{ppage--;$("pmore").hidden=false;pfail(e)})};
+$("clearActive").onclick=()=>{$("clear").click();search(true).catch(fail)};
 $("sort").onchange=()=>search(true).catch(fail);
 $("clear").onclick=()=>{chosen().forEach(([,off])=>off());painters.forEach(p=>p());active()};
 document.querySelectorAll(".all").forEach(b=>b.onclick=()=>b.textContent=$(b.dataset.for).classList.toggle("fold")?"Ver todos":"Ver menos");
